@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>單字保衛戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .falling-word { transition: transform 0.1s linear; }
+        .modal { display: none; }
+        .modal.active { display: flex; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen flex flex-col overflow-hidden font-sans">
+
+    <!-- 準備畫面 -->
+    <div id="start-screen" class="fixed inset-0 bg-gray-900 z-50 flex flex-col items-center justify-center">
+        <h1 class="text-5xl font-bold text-yellow-400 mb-8">單字保衛戰</h1>
+        <p id="countdown" class="text-6xl font-black text-white">10</p>
+        <p class="mt-4 text-gray-400">準備迎戰...</p>
+    </div>
+
+    <!-- 遊戲頂部面板 -->
+    <div class="flex justify-between items-center p-4 bg-gray-800 border-b border-gray-700 z-10">
+        <div class="text-xl font-bold">分數: <span id="score">0</span></div>
+        <div id="lives" class="flex gap-2 text-red-500">
+            <span>❤️</span><span>❤️</span><span>❤️</span>
+        </div>
+    </div>
+
+    <!-- 遊戲區域 -->
+    <div id="game-area" class="relative flex-grow w-full overflow-hidden"></div>
+
+    <!-- 虛擬鍵盤 (QWERTY) -->
+    <div class="bg-gray-800 p-4 pb-6">
+        <div id="keyboard" class="max-w-2xl mx-auto flex flex-col gap-2"></div>
+    </div>
+
+    <!-- 遊戲結束彈窗 -->
+    <div id="game-over-modal" class="modal fixed inset-0 bg-black bg-opacity-80 items-center justify-center z-50">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-2xl text-center w-80">
+            <h2 class="text-3xl font-bold mb-4 text-yellow-400">遊戲結束</h2>
+            <p class="text-xl mb-6">最終分數: <span id="final-score">0</span></p>
+            <div id="leaderboard" class="text-left mb-6">
+                <h3 class="text-gray-400 font-bold mb-2">排行榜 (前五名)</h3>
+                <ul id="leaderboard-list" class="space-y-1"></ul>
+            </div>
+            <button onclick="location.reload()" class="bg-yellow-500 hover:bg-yellow-600 px-6 py-2 rounded-full font-bold text-black transition">再玩一次</button>
+        </div>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playTone(freq, type, duration) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const words = ["APPLE", "BANANA", "TIGER", "HOUSE", "MOUSE", "SCHOOL", "FRIEND", "BEACH", "CLOUDS", "LIGHT"];
+        let score = 0;
+        let lives = 3;
+        let activeWords = [];
+        let gameRunning = false;
+
+        const gameArea = document.getElementById('game-area');
+        const scoreEl = document.getElementById('score');
+        const livesEl = document.getElementById('lives');
+        const keyboard = document.getElementById('keyboard');
+
+        // 初始化鍵盤
+        const rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+        rows.forEach(row => {
+            const rowDiv = document.createElement('div');
+            rowDiv.className = "flex justify-center gap-1";
+            row.split('').forEach(char => {
+                const btn = document.createElement('button');
+                btn.textContent = char;
+                btn.id = `key-${char}`;
+                btn.className = "bg-gray-700 px-3 py-4 rounded font-bold text-sm hover:bg-gray-600 transition-colors flex-1 max-w-[40px]";
+                btn.onclick = () => handleInput(char);
+                rowDiv.appendChild(btn);
+            });
+            keyboard.appendChild(rowDiv);
+        });
+
+        // 倒數計時器
+        let countdown = 10;
+        const countdownEl = document.getElementById('countdown');
+        const startScreen = document.getElementById('start-screen');
+
+        const timer = setInterval(() => {
+            countdown--;
+            countdownEl.textContent = countdown;
+            if (countdown <= 0) {
+                clearInterval(timer);
+                startScreen.classList.add('hidden');
+                gameRunning = true;
+                startGame();
+            }
+        }, 1000);
+
+        function startGame() {
+            setInterval(createWord, 2500);
+            gameLoop();
+        }
+
+        function createWord() {
+            if (!gameRunning) return;
+            const word = words[Math.floor(Math.random() * words.length)];
+            const hiddenIndex = Math.floor(Math.random() * word.length);
+            const display = word.split('').map((char, i) => i === hiddenIndex ? "_" : char).join(' ');
+            
+            const el = document.createElement('div');
+            el.className = "absolute text-2xl md:text-3xl font-bold text-yellow-400";
+            el.style.left = Math.random() * (window.innerWidth - 100) + 'px';
+            el.style.top = '0px';
+            el.textContent = display;
+            
+            gameArea.appendChild(el);
+            activeWords.push({ el, word, hiddenChar: word[hiddenIndex], y: 0 });
+        }
+
+        function handleInput(char) {
+            if (!gameRunning) return;
+            let found = false;
+            activeWords.forEach((obj, index) => {
+                if (obj.hiddenChar === char) {
+                    found = true;
+                    score += 10;
+                    scoreEl.textContent = score;
+                    obj.el.classList.add('text-green-500');
+                    playTone(600, 'sine', 0.2);
+                    setTimeout(() => {
+                        obj.el.remove();
+                        activeWords.splice(index, 1);
+                    }, 200);
+                }
+            });
+
+            if (!found) {
+                const btn = document.getElementById(`key-${char}`);
+                if(btn) {
+                    btn.classList.replace('bg-gray-700', 'bg-red-600');
+                    playTone(200, 'square', 0.1);
+                    setTimeout(() => btn.classList.replace('bg-red-600', 'bg-gray-700'), 200);
+                }
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('final-score').textContent = score;
+            const modal = document.getElementById('game-over-modal');
+            modal.classList.add('active');
+
+            let scores = JSON.parse(localStorage.getItem('word_defense_scores') || '[]');
+            scores.push(score);
+            scores.sort((a, b) => b - a);
+            scores = scores.slice(0, 5);
+            localStorage.setItem('word_defense_scores', JSON.stringify(scores));
+
+            const list = document.getElementById('leaderboard-list');
+            scores.forEach(s => {
+                const li = document.createElement('li');
+                li.textContent = `最高分: ${s}`;
+                list.appendChild(li);
+            });
+            playTone(150, 'sawtooth', 0.5);
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+            activeWords.forEach((obj, index) => {
+                obj.y += 0.8;
+                obj.el.style.top = obj.y + 'px';
+
+                if (obj.y > window.innerHeight - 150) {
+                    lives--;
+                    livesEl.children[lives].textContent = '🖤';
+                    obj.el.remove();
+                    activeWords.splice(index, 1);
+                    if (lives <= 0) gameOver();
+                }
+            });
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            const char = e.key.toUpperCase();
+            if (/^[A-Z]$/.test(char)) handleInput(char);
+        });
+    </script>
+</body>
+</html>
